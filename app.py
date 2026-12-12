@@ -9,6 +9,7 @@ from pathlib import Path
 import streamlit as st
 
 from core.colors import (complementary_color, contrast_ratio, rgb_to_hex, wcag_level)
+from core.compare import mean_delta_e
 from core.export import to_css, to_json, to_png
 from core.extractor import extract_palette, load_image
 
@@ -73,6 +74,17 @@ def compute_palette(image_bytes: bytes, k: int, color_space: str):
     return extract_palette(load_image(io.BytesIO(image_bytes)), k=k, color_space=color_space)
 
 
+@st.cache_data(show_spinner="RGB ve CIELAB paletleri karşılaştırılıyor...")
+def compute_comparison(image_bytes: bytes, k: int):
+    """Aynı görselde iki uzayın paletini ve ortak ölçütlerini (dE76, dE00) döndürür (FR-06)."""
+    image = load_image(io.BytesIO(image_bytes))
+    result = {}
+    for space in ("rgb", "lab"):
+        palette = extract_palette(image, k=k, color_space=space)
+        result[space] = {"palette": palette, **mean_delta_e(image, palette, space)}
+    return result
+
+
 def gallery_files():
     return sorted(p for p in GALLERY_DIR.glob("*") if p.suffix.lower() in GALLERY_EXTS)
 
@@ -131,10 +143,14 @@ def hero(palette=None):
         unsafe_allow_html=True)
 
 
-def show_palette(palette):
+def bar_html(palette):
     bar = "".join(f"<div style='flex:{c['percent']};background:{c['hex']}' "
                   f"title='{c['hex'].upper()} %{c['percent']:.1f}'></div>" for c in palette)
-    st.markdown(f"<div class='bar'>{bar}</div>", unsafe_allow_html=True)
+    return f"<div class='bar'>{bar}</div>"
+
+
+def show_palette(palette):
+    st.markdown(bar_html(palette), unsafe_allow_html=True)
     cards = "".join(
         f"""<div class="card"><div class="sw" style="background:{c['hex']};color:{text_on(c['rgb'])}">
         {c['hex'].upper()}</div><div class="meta"><b>%{c['percent']:.1f}</b><br>
@@ -168,6 +184,32 @@ def show_designer_tools(palette):
             <div class="dot" style="background:{rgb_to_hex(comp)};color:{text_on(comp)}">{rgb_to_hex(comp).upper()}</div>
             {contrast_cell(c['rgb'], (255, 255, 255))}{contrast_cell(c['rgb'], (0, 0, 0))}</div>""")
     st.markdown("".join(rows), unsafe_allow_html=True)
+
+
+def show_comparison(image_bytes, k):
+    """FR-06: RGB ve CIELAB paletlerini ortalama dE76 / dE00 ile yan yana karşılaştırır."""
+    data = compute_comparison(image_bytes, k)
+    st.caption("Her pikselin kendi küme merkezine olan ortalama algısal renk farkı. "
+               "**Düşük değer = palet görseli daha iyi temsil eder.**")
+    left, right = st.columns(2, gap="large")
+    for col, space, title in ((left, "rgb", "RGB uzayı"), (right, "lab", "CIELAB uzayı")):
+        col.markdown(f"**{title}**")
+        col.markdown(bar_html(data[space]["palette"]), unsafe_allow_html=True)
+
+    for key, label, note in (
+            ("de00", "Ortalama ΔE00 (CIEDE2000)",
+             "Kümeleme ölçütünden bağımsız, asıl karşılaştırma ölçütü."),
+            ("de76", "Ortalama ΔE76 (CIE76)",
+             "CIELAB kümelemesinin kendi ölçütüdür; o uzayı doğal olarak kayırır.")):
+        st.markdown(f"##### {label}")
+        c1, c2, c3 = st.columns([1, 1, 1.4])
+        c1.metric("RGB", f"{data['rgb'][key]:.2f}")
+        c2.metric("CIELAB", f"{data['lab'][key]:.2f}")
+        better = "CIELAB" if data["lab"][key] < data["rgb"][key] else "RGB"
+        gap = abs(data["lab"][key] - data["rgb"][key])
+        c3.markdown(f"<div style='padding-top:1.3rem'>Daha düşük: <b>{better}</b> "
+                    f"(fark {gap:.2f})<br><span style='color:#8a90a6;font-size:.85rem'>{note}</span></div>",
+                    unsafe_allow_html=True)
 
 
 def show_downloads(palette):
@@ -210,9 +252,12 @@ def main():
     if len(palette) < k:
         st.warning(f"Görselde yalnızca {len(palette)} farklı renk var; K buna düşürüldü.")
 
-    tab_tools, tab_export = st.tabs(["🛠️ Tasarımcı araçları", "⬇️ Dışa aktar"])
+    tab_tools, tab_compare, tab_export = st.tabs(
+        ["🛠️ Tasarımcı araçları", "⚖️ RGB ↔ CIELAB", "⬇️ Dışa aktar"])
     with tab_tools:
         show_designer_tools(palette)
+    with tab_compare:
+        show_comparison(image_bytes, k)
     with tab_export:
         show_downloads(palette)
 

@@ -3,6 +3,7 @@
 Çalıştırma:  streamlit run app.py
 Görseller diske yazılmaz, yalnızca bellekte işlenir (NFR-05).
 """
+import io
 from pathlib import Path
 
 import streamlit as st
@@ -14,14 +15,61 @@ from core.extractor import extract_palette, load_image
 MAX_UPLOAD_MB = 10                                   # FR-01
 GALLERY_DIR = Path(__file__).parent / "assets" / "gallery"
 GALLERY_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+DEFAULT_GRADIENT = ("#7c3aed", "#2563eb", "#06b6d4")
+BADGE_CLASS = {"AAA": "AAA", "AA": "AA", "Başarısız": "Basarisiz"}
 
 st.set_page_config(page_title="Renk Paleti Çıkarıcı", page_icon="🎨", layout="wide")
+
+CSS = """
+<style>
+.block-container { padding-top: 2rem; max-width: 1200px; }
+.hero { border-radius: 22px; padding: 2.4rem 2.2rem; margin-bottom: 1.6rem; color: #fff;
+        box-shadow: 0 18px 50px rgba(0,0,0,.35); }
+.hero h1 { font-size: 2.5rem; font-weight: 800; margin: 0 0 .3rem 0; letter-spacing: -.02em;
+           text-shadow: 0 2px 12px rgba(0,0,0,.35); }
+.hero p { font-size: 1.05rem; margin: 0; opacity: .95; text-shadow: 0 1px 8px rgba(0,0,0,.4); }
+.chips { margin-top: 1rem; }
+.chip { display: inline-block; padding: .28rem .8rem; margin: 0 .4rem .4rem 0; border-radius: 999px;
+        background: rgba(255,255,255,.18); backdrop-filter: blur(6px); font-size: .82rem;
+        border: 1px solid rgba(255,255,255,.25); }
+.bar { display: flex; height: 64px; border-radius: 16px; overflow: hidden; margin: .4rem 0 1.4rem 0;
+       box-shadow: 0 8px 28px rgba(0,0,0,.4); }
+.bar div { transition: flex .3s; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.card { background: #171a24; border: 1px solid #262a38; border-radius: 16px; overflow: hidden;
+        transition: transform .15s, box-shadow .15s; }
+.card:hover { transform: translateY(-4px); box-shadow: 0 14px 30px rgba(0,0,0,.45); }
+.card .sw { height: 120px; display: flex; align-items: flex-end; padding: .6rem .8rem;
+            font-weight: 800; font-size: 1.35rem; }
+.card .meta { padding: .75rem .9rem .9rem; font-size: .85rem; color: #aab0c4; line-height: 1.5; }
+.card .meta b { color: #e8eaf2; font-size: 1.05rem; }
+.pct { height: 5px; border-radius: 3px; background: #262a38; margin-top: .5rem; overflow: hidden; }
+.pct i { display: block; height: 100%; }
+.trow { display: grid; grid-template-columns: 1.1fr 1fr 1.6fr 1.6fr; gap: 12px; align-items: center;
+        background: #171a24; border: 1px solid #262a38; border-radius: 14px; padding: .7rem .9rem;
+        margin-bottom: 10px; }
+.dot { width: 100%; height: 46px; border-radius: 10px; display: flex; align-items: center;
+       justify-content: center; font-weight: 700; font-size: .85rem; }
+.ct { border-radius: 10px; padding: .45rem .7rem; font-size: .85rem; display: flex;
+      justify-content: space-between; align-items: center; }
+.ct strong { font-size: 1.15rem; }
+.badge { padding: .12rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 800; }
+.AAA { background: #16a34a; color: #fff; } .AA { background: #ca8a04; color: #fff; }
+.Basarisiz { background: #dc2626; color: #fff; }
+.th { color: #8a90a6; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em;
+      margin: 0 .9rem .4rem; display: grid; grid-template-columns: 1.1fr 1fr 1.6fr 1.6fr; gap: 12px; }
+.empty { text-align: center; padding: 3.5rem 1rem; border: 2px dashed #2f3447; border-radius: 20px;
+         color: #aab0c4; }
+.empty .big { font-size: 3rem; }
+section[data-testid="stSidebar"] { border-right: 1px solid #262a38; }
+.stDownloadButton button { width: 100%; border-radius: 12px; font-weight: 600; }
+</style>
+"""
 
 
 @st.cache_data(show_spinner="Renkler çıkarılıyor...")
 def compute_palette(image_bytes: bytes, k: int, color_space: str):
     """Aynı girdi ve K için sonucu önbellekten verir (hız + tekrarlanabilirlik)."""
-    import io
     return extract_palette(load_image(io.BytesIO(image_bytes)), k=k, color_space=color_space)
 
 
@@ -29,9 +77,24 @@ def gallery_files():
     return sorted(p for p in GALLERY_DIR.glob("*") if p.suffix.lower() in GALLERY_EXTS)
 
 
+GALLERY_TITLES = {
+    "yildizli_gece_van_gogh": "Yıldızlı Gece · Van Gogh",
+    "buyuk_dalga_hokusai": "Büyük Dalga · Hokusai",
+    "mona_lisa_da_vinci": "Mona Lisa · Da Vinci",
+    "inci_kupeli_kiz_vermeer": "İnci Küpeli Kız · Vermeer",
+    "sis_denizi_friedrich": "Sis Denizi · Friedrich",
+    "gun_dogumu_monet": "Gün Doğumu İzlenimi · Monet",
+    "opucuk_klimt": "Öpücük · Klimt",
+}
+
+
+def pretty_name(path: Path) -> str:
+    return GALLERY_TITLES.get(path.stem, path.stem.replace("_", " ").title())
+
+
 def get_image_bytes():
     """Yükleme ya da galeriden seçimle görsel baytlarını döndürür (yoksa None)."""
-    source = st.sidebar.radio("Görsel kaynağı", ["Görsel yükle", "Hazır galeri"])
+    source = st.sidebar.radio("Görsel kaynağı", ["Hazır galeri", "Görsel yükle"])
     if source == "Görsel yükle":
         up = st.sidebar.file_uploader("JPG, PNG veya WEBP (en fazla 10 MB)",
                                       type=["jpg", "jpeg", "png", "webp"])
@@ -45,72 +108,113 @@ def get_image_bytes():
     if not files:
         st.sidebar.info("Galeri boş. `assets/gallery/` klasörüne görsel ekleyin.")
         return None
-    choice = st.sidebar.selectbox("Tablo seçin", files, format_func=lambda p: p.stem)
+    choice = st.sidebar.selectbox("Tablo seçin", files, format_func=pretty_name)
     return choice.read_bytes()
 
 
+def text_on(rgb):
+    """Zemine göre daha okunaklı olan yazı rengi (siyah / beyaz)."""
+    return "#000" if contrast_ratio(rgb, (0, 0, 0)) >= contrast_ratio(rgb, (255, 255, 255)) else "#fff"
+
+
+def hero(palette=None):
+    colors = [c["hex"] for c in palette[:3]] if palette else list(DEFAULT_GRADIENT)
+    while len(colors) < 3:
+        colors.append(colors[-1])
+    st.markdown(
+        f"""<div class="hero" style="background:linear-gradient(rgba(10,12,20,.45),rgba(10,12,20,.45)),
+        linear-gradient(120deg,{colors[0]},{colors[1]},{colors[2]})">
+        <h1>🎨 Renk Paleti Çıkarıcı</h1>
+        <p>Görselinizin baskın renklerini, insan gözüne uygun CIELAB uzayında K-Means ile bulun.</p>
+        <div class="chips"><span class="chip">K-Means</span><span class="chip">CIELAB</span>
+        <span class="chip">WCAG 2.1</span><span class="chip">PNG · CSS · JSON</span></div></div>""",
+        unsafe_allow_html=True)
+
+
 def show_palette(palette):
-    st.subheader("Baskın renkler")
-    cols = st.columns(len(palette))
-    for col, c in zip(cols, palette):
-        col.markdown(
-            f"<div style='background:{c['hex']};height:90px;border-radius:8px;"
-            f"border:1px solid #8884'></div>", unsafe_allow_html=True)
-        col.markdown(f"**{c['hex'].upper()}**  \nRGB {c['rgb']}  \n%{c['percent']:.1f}")
+    bar = "".join(f"<div style='flex:{c['percent']};background:{c['hex']}' "
+                  f"title='{c['hex'].upper()} %{c['percent']:.1f}'></div>" for c in palette)
+    st.markdown(f"<div class='bar'>{bar}</div>", unsafe_allow_html=True)
+    cards = "".join(
+        f"""<div class="card"><div class="sw" style="background:{c['hex']};color:{text_on(c['rgb'])}">
+        {c['hex'].upper()}</div><div class="meta"><b>%{c['percent']:.1f}</b><br>
+        RGB {c['rgb'][0]}, {c['rgb'][1]}, {c['rgb'][2]}
+        <div class="pct"><i style="width:{min(100, c['percent']):.1f}%;background:{c['hex']}"></i></div>
+        </div></div>""" for c in palette)
+    st.markdown(f"<div class='grid'>{cards}</div>", unsafe_allow_html=True)
+
+
+def contrast_cell(rgb, fg):
+    ratio = contrast_ratio(rgb, fg)
+    level = wcag_level(ratio)
+    fg_hex = rgb_to_hex(fg)
+    return (f"<div class='ct' style='background:{rgb_to_hex(rgb)};color:{fg_hex}'>"
+            f"<strong>{ratio:.1f}:1</strong>"
+            f"<span class='badge {BADGE_CLASS[level]}'>{level}</span></div>")
 
 
 def show_designer_tools(palette):
     """FR-10: tamamlayıcı renk ve WCAG 2.1 kontrast denetimi."""
-    st.subheader("Tasarımcı araçları")
+    st.caption("Her rengin tamamlayıcısı (HSV'de 180°) ve beyaz / siyah metinle WCAG 2.1 kontrastı. "
+               "AA ≥ 4,5:1 · AAA ≥ 7:1")
+    st.markdown("<div class='th'><span>Renk</span><span>Tamamlayıcı</span>"
+                "<span>Beyaz metin</span><span>Siyah metin</span></div>", unsafe_allow_html=True)
     rows = []
     for c in palette:
-        white = contrast_ratio(c["rgb"], (255, 255, 255))
-        black = contrast_ratio(c["rgb"], (0, 0, 0))
-        rows.append({
-            "Renk": c["hex"].upper(),
-            "Tamamlayıcı": rgb_to_hex(complementary_color(c["rgb"])).upper(),
-            "Beyaz metin": f"{white:.2f}:1 ({wcag_level(white)})",
-            "Siyah metin": f"{black:.2f}:1 ({wcag_level(black)})",
-        })
-    st.dataframe(rows, width="stretch", hide_index=True)
+        comp = complementary_color(c["rgb"])
+        rows.append(
+            f"""<div class="trow">
+            <div class="dot" style="background:{c['hex']};color:{text_on(c['rgb'])}">{c['hex'].upper()}</div>
+            <div class="dot" style="background:{rgb_to_hex(comp)};color:{text_on(comp)}">{rgb_to_hex(comp).upper()}</div>
+            {contrast_cell(c['rgb'], (255, 255, 255))}{contrast_cell(c['rgb'], (0, 0, 0))}</div>""")
+    st.markdown("".join(rows), unsafe_allow_html=True)
 
 
 def show_downloads(palette):
-    st.subheader("Dışa aktar")
     c1, c2, c3 = st.columns(3)
-    c1.download_button("PNG palet kartı", to_png(palette), "palet.png", "image/png")
-    c2.download_button("CSS değişkenleri", to_css(palette), "palet.css", "text/css")
-    c3.download_button("JSON", to_json(palette), "palet.json", "application/json")
-    with st.expander("CSS önizleme (kopyalamak için)"):
-        st.code(to_css(palette), language="css")
+    c1.download_button("🖼️ PNG palet kartı", to_png(palette), "palet.png", "image/png")
+    c2.download_button("🎨 CSS değişkenleri", to_css(palette), "palet.css", "text/css")
+    c3.download_button("📦 JSON", to_json(palette), "palet.json", "application/json")
+    t1, t2 = st.tabs(["CSS önizleme", "JSON önizleme"])
+    t1.code(to_css(palette), language="css")
+    t2.code(to_json(palette), language="json")
 
 
 def main():
-    st.title("🎨 Renk Paleti Çıkarıcı")
-    st.caption("K-Means ve CIELAB ile görselin baskın renklerini bulur.")
+    st.markdown(CSS, unsafe_allow_html=True)
 
     image_bytes = get_image_bytes()
     k = st.sidebar.slider("Renk sayısı (K)", 2, 10, 5)                     # FR-05
     space = st.sidebar.selectbox("Renk uzayı", ["lab", "rgb"],
                                  format_func=lambda s: "CIELAB (önerilen)" if s == "lab" else "RGB")
     if image_bytes is None:
-        st.info("Başlamak için soldan bir görsel yükleyin ya da galeriden seçin.")
+        hero()
+        st.markdown("<div class='empty'><div class='big'>🖼️</div><h3>Başlamak için bir görsel seçin</h3>"
+                    "Soldan hazır galeriden bir tablo seçin ya da kendi görselinizi yükleyin.</div>",
+                    unsafe_allow_html=True)
         return
 
     try:
         palette = compute_palette(image_bytes, k, space)
     except ValueError as exc:                                              # NFR-03
+        hero()
         st.error(f"Görsel işlenemedi: {exc}")
         return
 
-    left, right = st.columns([1, 2])
+    hero(palette)
+    left, right = st.columns([1, 1.7], gap="large")
     left.image(image_bytes, caption="Seçilen görsel", width="stretch")
     with right:
+        st.subheader("Baskın renkler")
         show_palette(palette)
     if len(palette) < k:
         st.warning(f"Görselde yalnızca {len(palette)} farklı renk var; K buna düşürüldü.")
-    show_designer_tools(palette)
-    show_downloads(palette)
+
+    tab_tools, tab_export = st.tabs(["🛠️ Tasarımcı araçları", "⬇️ Dışa aktar"])
+    with tab_tools:
+        show_designer_tools(palette)
+    with tab_export:
+        show_downloads(palette)
 
 
 main()

@@ -4,3 +4,6 @@ __pycache__/
 .venv/
 venv/
 .DS_Store
+
+# Hugging Face yayın paketi (tools/hf_hazirla.py üretir)
+hf_space/

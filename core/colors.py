@@ -117,6 +117,14 @@ def contrast_ratio(rgb1, rgb2):
     return (light + 0.05) / (dark + 0.05)
 
 
+def pairwise_contrast(colors):
+    """Palet renklerinin kendi aralarındaki kontrast oranları (Bölüm 3.3).
+
+    colors: (R, G, B) listesi. N×N simetrik matris (liste listesi) döndürür; köşegen 1.0'dır.
+    """
+    return [[contrast_ratio(a, b) for b in colors] for a in colors]
+
+
 def wcag_level(ratio):
     """Normal metin için uygunluk: 'AAA' (>=7), 'AA' (>=4.5) ya da 'Başarısız'."""
     if ratio >= 7.0:

@@ -10,7 +10,7 @@ git clone https://github.com/semra-ysln/Disiplinler-Aras-Proje.git
 cd Disiplinler-Aras-Proje
 git checkout claude/charming-euler-725bvo
 pip install -r requirements.txt
-python -m pytest -q          # 12 test geçmeli
+python -m pytest -q          # tüm testler geçmeli
 streamlit run app.py         # arayüzü aç
 ```
 

@@ -8,7 +8,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from core.colors import (complementary_color, contrast_ratio, rgb_to_hex, wcag_level)
+from core.colors import (complementary_color, contrast_ratio, pairwise_contrast, rgb_to_hex,
+                         wcag_level)
 from core.compare import mean_delta_e
 from core.export import to_css, to_json, to_png
 from core.extractor import extract_palette, load_image
@@ -59,6 +60,12 @@ CSS = """
 .Basarisiz { background: #dc2626; color: #fff; }
 .th { color: #8a90a6; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em;
       margin: 0 .9rem .4rem; display: grid; grid-template-columns: 1.1fr 1fr 1.6fr 1.6fr; gap: 12px; }
+.mx { display: grid; gap: 6px; margin-top: .4rem; }
+.mx .h { border-radius: 8px; height: 38px; display: flex; align-items: center; justify-content: center;
+         font-size: .72rem; font-weight: 700; }
+.mx .c { border-radius: 8px; height: 38px; display: flex; align-items: center; justify-content: center;
+         gap: 6px; font-size: .8rem; border: 1px solid #262a38; }
+.mx .x { background: #11131b; color: #4b5068; }
 .empty { text-align: center; padding: 3.5rem 1rem; border: 2px dashed #2f3447; border-radius: 20px;
          color: #aab0c4; }
 .empty .big { font-size: 3rem; }
@@ -184,6 +191,41 @@ def show_designer_tools(palette):
             <div class="dot" style="background:{rgb_to_hex(comp)};color:{text_on(comp)}">{rgb_to_hex(comp).upper()}</div>
             {contrast_cell(c['rgb'], (255, 255, 255))}{contrast_cell(c['rgb'], (0, 0, 0))}</div>""")
     st.markdown("".join(rows), unsafe_allow_html=True)
+    show_pairwise_contrast(palette)
+
+
+def show_pairwise_contrast(palette):
+    """Palet renklerinin kendi aralarındaki ikili kontrast matrisi (Bölüm 3.3).
+
+    Hücrede satır renginin zemin, sütun renginin metin olarak kullanıldığı örnek gösterilir.
+    """
+    st.markdown("##### Palet içi kontrast (renk ↔ renk)")
+    st.caption("Hangi palet renkleri birbirinin üstünde metin olarak kullanılabilir? "
+               "Satır = zemin, sütun = metin rengi. Rozet rengi: yeşil AAA (≥7), sarı AA (≥4,5), "
+               "kırmızı başarısız.")
+    rgbs = [c["rgb"] for c in palette]
+    matrix = pairwise_contrast(rgbs)
+    n = len(palette)
+    cells = ["<div></div>"]
+    for c in palette:
+        cells.append(f"<div class='h' style='background:{c['hex']};color:{text_on(c['rgb'])}'>"
+                     f"{c['hex'].upper()}</div>")
+    for i, row in enumerate(palette):
+        cells.append(f"<div class='h' style='background:{row['hex']};color:{text_on(row['rgb'])}'>"
+                     f"{row['hex'].upper()}</div>")
+        for j, col in enumerate(palette):
+            if i == j:
+                cells.append("<div class='c x'>—</div>")
+                continue
+            ratio = matrix[i][j]
+            level = wcag_level(ratio)
+            cells.append(f"<div class='c' style='background:{row['hex']};color:{col['hex']}' "
+                         f"title='{level}'><b>Aa</b>"
+                         f"<span class='badge {BADGE_CLASS[level]}'>{ratio:.1f}</span></div>")
+    st.markdown(f"<div class='mx' style='grid-template-columns:repeat({n + 1}, minmax(0, 1fr))'>"
+                f"{''.join(cells)}</div>", unsafe_allow_html=True)
+    usable = sum(1 for i in range(n) for j in range(i + 1, n) if matrix[i][j] >= 4.5)
+    st.caption(f"{n * (n - 1) // 2} renk çiftinden {usable} tanesi normal metin için en az AA düzeyinde.")
 
 
 def show_comparison(image_bytes, k):

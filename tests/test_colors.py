@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from core.colors import (complementary_color, contrast_ratio, delta_e00, delta_e76,
+from core.colors import (pairwise_contrast, complementary_color, contrast_ratio, delta_e00, delta_e76,
                          hex_to_rgb, lab_to_rgb, rgb_to_hex, rgb_to_lab, wcag_level)
 
 
@@ -48,3 +48,12 @@ def test_hex_donusumleri_ve_hata():
 
 def test_wcag_seviyeleri():
     assert wcag_level(4.5) == "AA" and wcag_level(7.0) == "AAA" and wcag_level(3.0) == "Başarısız"
+
+
+def test_palet_ici_ikili_kontrast_matrisi():
+    renkler = [(0, 0, 0), (255, 255, 255), (255, 0, 0)]
+    m = pairwise_contrast(renkler)
+    assert len(m) == 3 and all(len(satir) == 3 for satir in m)
+    assert all(abs(m[i][i] - 1.0) < 1e-9 for i in range(3))            # köşegen 1:1
+    assert all(abs(m[i][j] - m[j][i]) < 1e-9 for i in range(3) for j in range(3))  # simetrik
+    assert abs(m[0][1] - 21.0) < 1e-6                                    # siyah-beyaz (TC-09)
